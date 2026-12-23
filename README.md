@@ -2,7 +2,7 @@
 
 A solid black menu bar and rounded black screen corners for macOS, without changing your wallpaper or system appearance.
 
-![BlackBar on macOS](screenshot.png)
+![BlackBar on macOS](Screenshot.png)
 
 macOS has no setting for the menu bar color. "Reduce transparency" comes close, but it affects the whole interface. BlackBar changes only the menu bar and the corners.
 
