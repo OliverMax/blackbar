@@ -66,14 +66,61 @@ final class CornerView: NSView {
     }
 }
 
+// Flips the brightness of everything behind its window: black becomes white and vice versa,
+// while hues stay roughly the same, so colored icons remain recognizable.
+// Uses private Core Animation classes; returns nil if this macOS doesn't have them.
+func makeInvertLayer() -> CALayer? {
+    let makeFilter = NSSelectorFromString("filterWithType:")
+    guard let backdropClass = NSClassFromString("CABackdropLayer") as? CALayer.Type,
+          let filterClass = NSClassFromString("CAFilter") as? NSObject.Type,
+          (filterClass as AnyObject).responds(to: makeFilter),
+          let filter = filterClass.perform(makeFilter, with: "colorMatrix")?
+              .takeUnretainedValue() as? NSObject
+    else { return nil }
+
+    // channel' = channel - 2 * luma + 1. Rows: R G B A, columns: R G B A bias.
+    // The backdrop is opaque, so the constant 1 can sit in the alpha column.
+    let luma: [Float] = [0.2126, 0.7152, 0.0722]
+    var matrix = [Float](repeating: 0, count: 20)
+    for row in 0..<3 {
+        for column in 0..<3 {
+            matrix[row * 5 + column] = (row == column ? 1 : 0) - 2 * luma[column]
+        }
+        matrix[row * 5 + 3] = 1
+    }
+    matrix[18] = 1 // alpha stays as is
+    let value = matrix.withUnsafeBytes {
+        NSValue(bytes: $0.baseAddress!, objCType: "{CAColorMatrix=ffffffffffffffffffff}")
+    }
+    filter.setValue(value, forKey: "inputColorMatrix")
+
+    let layer = backdropClass.init()
+    layer.setValue(true, forKey: "windowServerAware") // see other windows, not only our own
+    layer.filters = [filter]
+    return layer
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     // Corner radius in points. Should be at least the corner radius of your windows;
     // 0 turns the corners off.
     private let cornerRadius: CGFloat = 24
 
-    private var windows: [NSWindow] = []
+    private var bars: [NSWindow] = []
+    private var inverters: [NSWindow] = []
+    private var corners: [NSWindow] = []
+
+    // An empty menu bar item. macOS picks the menu bar text color from the wallpaper,
+    // and the appearance of this item tells us which color it picked.
+    private var statusItem: NSStatusItem?
+    private var appearanceObservation: NSKeyValueObservation?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let item = NSStatusBar.system.statusItem(withLength: 1)
+        statusItem = item
+        appearanceObservation = item.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.updateTextColor() }
+        }
+
         // Display connected, resolution changed, etc.
         NotificationCenter.default.addObserver(
             self,
@@ -85,10 +132,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func rebuild() {
-        windows.forEach { $0.orderOut(nil) }
-        windows = NSScreen.screens.flatMap { screen in
-            [makeBar(for: screen)].compactMap { $0 } + makeCorners(for: screen)
-        }
+        (bars + inverters + corners).forEach { $0.orderOut(nil) }
+        bars = NSScreen.screens.compactMap { makeBar(for: $0) }
+        inverters = bars.compactMap { makeInverter(frame: $0.frame) }
+        corners = NSScreen.screens.flatMap { makeCorners(for: $0) }
+        updateTextColor()
+    }
+
+    private var menuBarTextIsDark: Bool {
+        guard let appearance = statusItem?.button?.effectiveAppearance else { return false }
+        let match = appearance.bestMatch(from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark])
+        return match == .aqua || match == .vibrantLight
+    }
+
+    // White text: a plain black strip is enough.
+    // Black text: make the strip white and invert the whole menu bar on top of it,
+    // which gives white text on black again.
+    private func updateTextColor() {
+        let invert = menuBarTextIsDark && !inverters.isEmpty
+        bars.forEach { $0.backgroundColor = invert ? .white : .black }
+        inverters.forEach { invert ? $0.orderFrontRegardless() : $0.orderOut(nil) }
     }
 
     private func makeBar(for screen: NSScreen) -> NSWindow? {
@@ -107,6 +170,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.backgroundColor = .black
         window.isOpaque = true
         window.orderFrontRegardless()
+        return window
+    }
+
+    private func makeInverter(frame: NSRect) -> NSWindow? {
+        guard let layer = makeInvertLayer() else { return nil }
+        // Above the menu bar and its icons, but below open menus
+        let window = makeWindow(frame: frame, level: NSWindow.Level.statusBar.rawValue + 1)
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        let view = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        view.wantsLayer = true
+        layer.frame = view.bounds
+        view.layer?.addSublayer(layer)
+        window.contentView = view
         return window
     }
 
