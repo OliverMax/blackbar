@@ -9,6 +9,7 @@ macOS has no setting for the menu bar color. "Reduce transparency" comes close, 
 ## Features
 
 - Black background behind the menu bar, which also hides the notch
+- White menu bar text on any wallpaper
 - Black corners that fill the gaps around rounded windows
 - Multiple displays, updated when you connect or disconnect one
 - Starts at login, with no Dock or menu bar icon
@@ -59,6 +60,9 @@ BlackBar is a small Swift/AppKit program that draws borderless, click-through wi
 
 - a black strip one level below the menu bar
 - four corner pieces above the wallpaper and behind all regular windows
+- an inverting layer above the menu bar, shown only when macOS switches the text to black
+
+macOS picks the menu bar text color from the wallpaper. BlackBar watches that color through an empty menu bar item. When the text turns black, the strip turns white and the inverting layer flips both, so you still see white text on black. The layer uses private macOS classes (`CABackdropLayer`, `CAFilter`), so a system update can break it.
 
 The script installs two files and nothing else:
 
@@ -69,6 +73,8 @@ The script installs two files and nothing else:
 
 ## Known limitations
 
-- macOS chooses the menu bar text color. With a light wallpaper the text may turn dark and become hard to read on black.
+- With a light wallpaper, colored menu bar icons look slightly different because the menu bar is inverted.
+- All displays share one text color state. If their wallpapers differ a lot, the text on one of them may be hard to read.
+- The empty menu bar item takes up a few points of space.
 - The strip is not shown on displays where the menu bar hides automatically.
 - If another window sits behind a maximized one, you may see its edge in the corner instead of black.
